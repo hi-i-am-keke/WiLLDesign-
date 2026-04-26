@@ -1,0 +1,16 @@
+# dependencies
+/node_modules
+
+# Next.js
+/.next/
+/out/
+
+# environment variables (絶対にGitHubに上げない)
+.env
+.env.local
+.env.*.local
+
+# misc
+.DS_Store
+*.pem
+npm-debug.log*
