@@ -51,8 +51,9 @@ export interface TaskTemplate {
   id: string
   name: string
   description: string
-  phase: 'onboarding' | 'active' | 'retention'
+  phase?: 'onboarding' | 'active' | 'retention'
   tasks: TemplateTask[]
+  createdAt?: string
 }
 
 export interface LineCampaign {

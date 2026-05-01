@@ -1,17 +1,17 @@
 'use client'
-import { useState } from 'react'
-import { use } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Plus, CheckCircle, Clock, AlertTriangle, Trash2 } from 'lucide-react'
+import { ArrowLeft, Plus, CheckCircle, Clock, AlertTriangle, Trash2, Save } from 'lucide-react'
 import { useAppStore } from '@/lib/StoreContext'
-import type { TaskStatus, TaskPriority } from '@/lib/types'
+import { STATUS_CONFIG, ALL_STATUS_OPTIONS } from '@/lib/constants'
+import type { TaskStatus, TaskPriority, StoreStatus } from '@/lib/types'
 
-const STATUS_CFG: Record<string, { label: string; color: string; bg: string }> = {
-  active:     { label: '契約中',           color: 'text-emerald-700', bg: 'bg-emerald-50' },
-  onboarding: { label: 'オンボーディング', color: 'text-indigo-700',  bg: 'bg-indigo-50'  },
-  at_risk:    { label: '要注意',           color: 'text-amber-700',   bg: 'bg-amber-50'   },
-  churned:    { label: '解約',             color: 'text-red-700',     bg: 'bg-red-50'     },
-}
+const CUISINE_OPTIONS = ['中華料理', '韓国料理', 'ベトナム料理', 'タイ料理', '台湾料理', '日本料理', 'インド料理', 'その他']
+const PLAN_OPTIONS = ['ベーシック', 'スタンダード', 'プレミアム', '補助金申請中', '補助金適用']
+const STAFF_OPTIONS = ['田中 花子', '山田 太郎', '鈴木 一郎']
+
+const FIELD = 'border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent w-full bg-white'
+const LABEL = 'block text-sm font-medium text-slate-700 mb-1.5'
 
 const TASK_STATUS_CFG: Record<TaskStatus, { label: string; color: string; bg: string; icon: React.ReactNode }> = {
   pending:     { label: '未着手',   color: 'text-slate-600',   bg: 'bg-slate-100',   icon: <Clock size={12} /> },
@@ -29,35 +29,72 @@ const PRIORITY_CFG: Record<TaskPriority, { label: string; color: string }> = {
 const TABS = ['基本情報', 'タスク', 'LINE施策', 'ダッシュボード'] as const
 type Tab = typeof TABS[number]
 
-export default function StoreDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params)
-  const { stores, tasks, campaigns, templates, addTask, updateTask, deleteTask, applyTemplate } = useAppStore()
+export default function StoreDetailPage({ params }: { params: { id: string } }) {
+  const { id } = params
+  const { stores, tasks, campaigns, templates, addTask, updateTask, deleteTask, applyTemplate, updateStore } = useAppStore()
   const [tab, setTab] = useState<Tab>('基本情報')
+  const [saved, setSaved] = useState(false)
   const [showTaskForm, setShowTaskForm] = useState(false)
   const [showTemplateModal, setShowTemplateModal] = useState(false)
   const [selectedTemplate, setSelectedTemplate] = useState(templates[0]?.id ?? '')
   const [templateStart, setTemplateStart] = useState(new Date().toISOString().split('T')[0])
   const [taskForm, setTaskForm] = useState({ title: '', description: '', dueDate: '', priority: 'medium' as TaskPriority, assignedTo: '' })
+  const [editForm, setEditForm] = useState({
+    name: '', ownerName: '', ownerNationality: '', phone: '', email: '',
+    address: '', cuisine: '中華料理', seats: '', posContractDate: '',
+    contractPlan: 'スタンダード', monthlyRevenue: '', status: 'onboarding' as StoreStatus,
+    assignedStaff: '田中 花子', notes: '',
+  })
 
   const store = stores.find(s => s.id === id)
+
+  useEffect(() => {
+    if (store) {
+      setEditForm({
+        name: store.name,
+        ownerName: store.ownerName,
+        ownerNationality: store.ownerNationality,
+        phone: store.phone,
+        email: store.email,
+        address: store.address,
+        cuisine: store.cuisine,
+        seats: String(store.seats),
+        posContractDate: store.posContractDate,
+        contractPlan: store.contractPlan,
+        monthlyRevenue: String(store.monthlyRevenue),
+        status: store.status,
+        assignedStaff: store.assignedStaff,
+        notes: store.notes,
+      })
+    }
+  }, [store?.id])
+
   if (!store) return <div className="p-8 text-slate-500">店舗が見つかりません</div>
 
   const storeTasks = tasks.filter(t => t.storeId === id)
   const storeCampaigns = campaigns.filter(c => c.storeId === id)
   const today = new Date().toISOString().split('T')[0]
+  const cfg = STATUS_CONFIG[store.status] ?? STATUS_CONFIG['onboarding']
 
-  const cfg = STATUS_CFG[store.status]
+  const setEdit = (k: string, v: string) => setEditForm(prev => ({ ...prev, [k]: v }))
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault()
+    updateStore(id, {
+      ...editForm,
+      seats: Number(editForm.seats) || 0,
+      monthlyRevenue: Number(editForm.monthlyRevenue) || 0,
+    })
+    setSaved(true)
+    setTimeout(() => setSaved(false), 2000)
+  }
 
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault()
     if (!taskForm.title || !taskForm.dueDate) return
     addTask({
-      storeId: id,
-      title: taskForm.title,
-      description: taskForm.description,
-      dueDate: taskForm.dueDate,
-      status: 'pending',
-      priority: taskForm.priority,
+      storeId: id, title: taskForm.title, description: taskForm.description,
+      dueDate: taskForm.dueDate, status: 'pending', priority: taskForm.priority,
       assignedTo: taskForm.assignedTo || store.assignedStaff,
     })
     setTaskForm({ title: '', description: '', dueDate: '', priority: 'medium', assignedTo: '' })
@@ -80,7 +117,6 @@ export default function StoreDetailPage({ params }: { params: Promise<{ id: stri
     })
   }
 
-  // Mock monthly revenue for chart
   const revenueData = [
     { month: '11月', revenue: store.monthlyRevenue * 0.85 },
     { month: '12月', revenue: store.monthlyRevenue * 1.1 },
@@ -114,9 +150,7 @@ export default function StoreDetailPage({ params }: { params: Promise<{ id: stri
             key={t}
             onClick={() => setTab(t)}
             className={`px-5 py-3 text-sm font-medium border-b-2 transition-colors ${
-              tab === t
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-900'
+              tab === t ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             {t}
@@ -124,54 +158,113 @@ export default function StoreDetailPage({ params }: { params: Promise<{ id: stri
         ))}
       </div>
 
-      {/* 基本情報 */}
+      {/* ── 基本情報（編集フォーム） ── */}
       {tab === '基本情報' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <form onSubmit={handleSave} className="space-y-6 max-w-3xl">
+          {/* 基本情報 */}
           <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-            <h3 className="font-bold text-slate-900 mb-4 pb-3 border-b border-slate-100">基本情報</h3>
-            <dl className="space-y-3 text-sm">
-              {[
-                { label: '代表者名', value: store.ownerName },
-                { label: '国籍', value: store.ownerNationality },
-                { label: '電話番号', value: store.phone },
-                { label: 'メールアドレス', value: store.email },
-                { label: '住所', value: store.address },
-                { label: '料理ジャンル', value: store.cuisine },
-                { label: '席数', value: `${store.seats}席` },
-              ].map(({ label, value }) => (
-                <div key={label} className="flex gap-4">
-                  <dt className="text-slate-500 w-32 shrink-0">{label}</dt>
-                  <dd className="text-slate-900 font-medium">{value || '—'}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-            <h3 className="font-bold text-slate-900 mb-4 pb-3 border-b border-slate-100">契約・経営情報</h3>
-            <dl className="space-y-3 text-sm">
-              {[
-                { label: '契約日', value: store.posContractDate },
-                { label: '契約プラン', value: store.contractPlan },
-                { label: '月商', value: `¥${store.monthlyRevenue.toLocaleString()}` },
-                { label: '担当スタッフ', value: store.assignedStaff },
-              ].map(({ label, value }) => (
-                <div key={label} className="flex gap-4">
-                  <dt className="text-slate-500 w-32 shrink-0">{label}</dt>
-                  <dd className="text-slate-900 font-medium">{value || '—'}</dd>
-                </div>
-              ))}
-            </dl>
-            {store.notes && (
-              <div className="mt-5 pt-4 border-t border-slate-100">
-                <div className="text-xs text-slate-500 mb-1.5">備考</div>
-                <p className="text-sm text-slate-700 leading-relaxed">{store.notes}</p>
+            <h2 className="text-base font-bold text-slate-900 mb-5 pb-3 border-b border-slate-100">基本情報</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="md:col-span-2">
+                <label className={LABEL}>店舗名 <span className="text-red-500">*</span></label>
+                <input required className={FIELD} value={editForm.name} onChange={e => setEdit('name', e.target.value)} placeholder="例: 龍華飯店" />
               </div>
+              <div>
+                <label className={LABEL}>代表者名 <span className="text-red-500">*</span></label>
+                <input required className={FIELD} value={editForm.ownerName} onChange={e => setEdit('ownerName', e.target.value)} placeholder="例: 王 明" />
+              </div>
+              <div>
+                <label className={LABEL}>国籍 <span className="text-red-500">*</span></label>
+                <input required className={FIELD} value={editForm.ownerNationality} onChange={e => setEdit('ownerNationality', e.target.value)} placeholder="例: 中国" />
+              </div>
+              <div>
+                <label className={LABEL}>電話番号</label>
+                <input className={FIELD} value={editForm.phone} onChange={e => setEdit('phone', e.target.value)} placeholder="例: 03-1234-5678" />
+              </div>
+              <div>
+                <label className={LABEL}>メールアドレス</label>
+                <input type="email" className={FIELD} value={editForm.email} onChange={e => setEdit('email', e.target.value)} placeholder="例: owner@restaurant.jp" />
+              </div>
+              <div className="md:col-span-2">
+                <label className={LABEL}>住所</label>
+                <input className={FIELD} value={editForm.address} onChange={e => setEdit('address', e.target.value)} placeholder="例: 東京都新宿区歌舞伎町1-2-3" />
+              </div>
+            </div>
+          </div>
+
+          {/* 経営情報 */}
+          <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
+            <h2 className="text-base font-bold text-slate-900 mb-5 pb-3 border-b border-slate-100">経営情報</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div>
+                <label className={LABEL}>料理ジャンル</label>
+                <select className={FIELD} value={editForm.cuisine} onChange={e => setEdit('cuisine', e.target.value)}>
+                  {CUISINE_OPTIONS.map(o => <option key={o}>{o}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={LABEL}>席数</label>
+                <input type="number" className={FIELD} value={editForm.seats} onChange={e => setEdit('seats', e.target.value)} placeholder="例: 30" min="0" />
+              </div>
+              <div>
+                <label className={LABEL}>月商（円）</label>
+                <input type="number" className={FIELD} value={editForm.monthlyRevenue} onChange={e => setEdit('monthlyRevenue', e.target.value)} placeholder="例: 2000000" min="0" />
+              </div>
+            </div>
+          </div>
+
+          {/* 契約情報 */}
+          <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
+            <h2 className="text-base font-bold text-slate-900 mb-5 pb-3 border-b border-slate-100">契約情報</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div>
+                <label className={LABEL}>契約日 <span className="text-red-500">*</span></label>
+                <input required type="date" className={FIELD} value={editForm.posContractDate} onChange={e => setEdit('posContractDate', e.target.value)} />
+              </div>
+              <div>
+                <label className={LABEL}>契約プラン</label>
+                <select className={FIELD} value={editForm.contractPlan} onChange={e => setEdit('contractPlan', e.target.value)}>
+                  {PLAN_OPTIONS.map(o => <option key={o}>{o}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={LABEL}>ステータス</label>
+                <select className={FIELD} value={editForm.status} onChange={e => setEdit('status', e.target.value as StoreStatus)}>
+                  {ALL_STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={LABEL}>担当スタッフ</label>
+                <select className={FIELD} value={editForm.assignedStaff} onChange={e => setEdit('assignedStaff', e.target.value)}>
+                  {STAFF_OPTIONS.map(o => <option key={o}>{o}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="mt-5">
+              <label className={LABEL}>備考</label>
+              <textarea className={`${FIELD} resize-none`} rows={3} value={editForm.notes} onChange={e => setEdit('notes', e.target.value)} placeholder="特記事項など自由に入力..." />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="submit"
+              className="flex items-center gap-2 px-6 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors shadow-sm"
+            >
+              <Save size={16} />
+              保存する
+            </button>
+            {saved && (
+              <span className="flex items-center gap-1.5 text-emerald-600 text-sm font-medium">
+                <CheckCircle size={16} />
+                保存しました
+              </span>
             )}
           </div>
-        </div>
+        </form>
       )}
 
-      {/* タスク */}
+      {/* ── タスク ── */}
       {tab === 'タスク' && (
         <div>
           <div className="flex items-center justify-between mb-4">
@@ -234,6 +327,19 @@ export default function StoreDetailPage({ params }: { params: Promise<{ id: stri
                     <label className="block text-sm text-slate-600 mb-1.5">開始日</label>
                     <input type="date" className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm" value={templateStart} onChange={e => setTemplateStart(e.target.value)} />
                   </div>
+                  {templates.find(t => t.id === selectedTemplate) && (
+                    <div>
+                      <p className="text-xs font-medium text-slate-600 mb-2">作成されるタスク（{templates.find(t => t.id === selectedTemplate)?.tasks.length}件）</p>
+                      <div className="space-y-1 max-h-40 overflow-y-auto">
+                        {templates.find(t => t.id === selectedTemplate)?.tasks.map((tt, i) => (
+                          <div key={i} className="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 rounded px-2.5 py-1.5">
+                            <span className="font-medium">{tt.daysFromStart}日後</span>
+                            <span>{tt.title}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div className="flex gap-2 mt-5">
                   <button onClick={handleApplyTemplate} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700">適用する</button>
@@ -262,17 +368,13 @@ export default function StoreDetailPage({ params }: { params: Promise<{ id: stri
                   </button>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <p className={`text-sm font-medium ${task.status === 'completed' ? 'line-through text-slate-400' : 'text-slate-900'}`}>
-                        {task.title}
-                      </p>
+                      <p className={`text-sm font-medium ${task.status === 'completed' ? 'line-through text-slate-400' : 'text-slate-900'}`}>{task.title}</p>
                       <span className={`text-xs font-bold shrink-0 ${pcfg.color}`}>優先度: {pcfg.label}</span>
                     </div>
                     {task.description && <p className="text-xs text-slate-400 mt-0.5">{task.description}</p>}
                     <div className="flex items-center gap-3 mt-1.5 text-xs text-slate-400">
                       <span className={isOverdue ? 'text-red-500 font-medium' : isToday ? 'text-amber-500 font-medium' : ''}>
-                        期限: {task.dueDate}
-                        {isToday && ' （本日）'}
-                        {isOverdue && ' （期限切れ）'}
+                        期限: {task.dueDate}{isToday && ' （本日）'}{isOverdue && ' （期限切れ）'}
                       </span>
                       <span>{task.assignedTo}</span>
                     </div>
@@ -287,7 +389,7 @@ export default function StoreDetailPage({ params }: { params: Promise<{ id: stri
         </div>
       )}
 
-      {/* LINE施策 */}
+      {/* ── LINE施策 ── */}
       {tab === 'LINE施策' && (
         <div>
           {storeCampaigns.length === 0 ? (
@@ -328,10 +430,9 @@ export default function StoreDetailPage({ params }: { params: Promise<{ id: stri
         </div>
       )}
 
-      {/* ダッシュボード */}
+      {/* ── ダッシュボード ── */}
       {tab === 'ダッシュボード' && (
         <div className="space-y-6">
-          {/* Revenue Chart */}
           <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-6">
             <h3 className="font-bold text-slate-900 mb-5">月商推移（参考）</h3>
             <div className="flex items-end gap-3 h-40">
@@ -341,10 +442,7 @@ export default function StoreDetailPage({ params }: { params: Promise<{ id: stri
                   <div key={i} className="flex-1 flex flex-col items-center gap-1">
                     <div className="text-xs text-slate-500 font-medium">¥{(d.revenue / 10000).toFixed(0)}万</div>
                     <div className="w-full flex items-end justify-center" style={{ height: '100px' }}>
-                      <div
-                        className="w-full bg-indigo-500 rounded-t-md transition-all"
-                        style={{ height: `${h}%`, minHeight: '4px' }}
-                      />
+                      <div className="w-full bg-indigo-500 rounded-t-md transition-all" style={{ height: `${h}%`, minHeight: '4px' }} />
                     </div>
                     <div className="text-xs text-slate-400">{d.month}</div>
                   </div>
@@ -352,29 +450,24 @@ export default function StoreDetailPage({ params }: { params: Promise<{ id: stri
               })}
             </div>
           </div>
-
-          {/* Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4 text-center">
-              <div className="text-2xl font-bold text-slate-900">{storeTasks.length}</div>
-              <div className="text-xs text-slate-500 mt-1">総タスク数</div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4 text-center">
-              <div className="text-2xl font-bold text-emerald-600">{storeTasks.filter(t => t.status === 'completed').length}</div>
-              <div className="text-xs text-slate-500 mt-1">完了タスク</div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4 text-center">
-              <div className="text-2xl font-bold text-indigo-600">{storeCampaigns.length}</div>
-              <div className="text-xs text-slate-500 mt-1">LINE施策数</div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4 text-center">
-              <div className="text-2xl font-bold text-amber-600">
-                {storeCampaigns.length > 0
+            {[
+              { label: '総タスク数', value: storeTasks.length, color: 'text-slate-900' },
+              { label: '完了タスク', value: storeTasks.filter(t => t.status === 'completed').length, color: 'text-emerald-600' },
+              { label: 'LINE施策数', value: storeCampaigns.length, color: 'text-indigo-600' },
+              {
+                label: '平均クーポン利用率',
+                value: storeCampaigns.length > 0
                   ? `${((storeCampaigns.reduce((a, c) => a + c.couponUsageCount, 0) / storeCampaigns.reduce((a, c) => a + c.deliveryCount, 0)) * 100).toFixed(1)}%`
-                  : '—'}
+                  : '—',
+                color: 'text-amber-600',
+              },
+            ].map(({ label, value, color }) => (
+              <div key={label} className="bg-white rounded-xl border border-slate-100 shadow-sm p-4 text-center">
+                <div className={`text-2xl font-bold ${color}`}>{value}</div>
+                <div className="text-xs text-slate-500 mt-1">{label}</div>
               </div>
-              <div className="text-xs text-slate-500 mt-1">平均クーポン利用率</div>
-            </div>
+            ))}
           </div>
         </div>
       )}

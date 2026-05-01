@@ -23,6 +23,8 @@ interface StoreContextValue {
   addFolder: (data: Omit<MonitoringFolder, 'id' | 'createdAt'>) => void
   deleteFolder: (id: string) => void
   updateReview: (reviewId: string, data: Partial<GoogleReview>) => void
+  addTemplate: (data: Omit<TaskTemplate, 'id' | 'createdAt'>) => TaskTemplate
+  deleteTemplate: (id: string) => void
   overdueTasks: Task[]
   todayTasks: Task[]
 }
@@ -32,7 +34,7 @@ const StoreContext = createContext<StoreContextValue | null>(null)
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [stores, setStores] = useState<Store[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
-  const [templates] = useState<TaskTemplate[]>(initialTemplates)
+  const [templates, setTemplates] = useState<TaskTemplate[]>([])
   const [campaigns, setCampaigns] = useState<LineCampaign[]>([])
   const [folders, setFolders] = useState<MonitoringFolder[]>([])
   const [reviews, setReviews] = useState<GoogleReview[]>([])
@@ -41,17 +43,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const init = async () => {
       try {
-        const [sRes, tRes, cRes, fRes, rRes] = await Promise.all([
+        const [sRes, tRes, cRes, fRes, rRes, tmplRes] = await Promise.all([
           supabase.from('stores').select('*'),
           supabase.from('tasks').select('*'),
           supabase.from('campaigns').select('*'),
           supabase.from('folders').select('*'),
           supabase.from('reviews').select('*'),
+          supabase.from('templates').select('*'),
         ])
 
         const dbStores = (sRes.data ?? []) as Store[]
         const dbFolders = (fRes.data ?? []) as MonitoringFolder[]
         const dbReviews = (rRes.data ?? []) as GoogleReview[]
+        const dbTemplates = (tmplRes.data ?? []) as TaskTemplate[]
 
         // 初回のみ初期データをSupabaseに投入
         if (dbStores.length === 0) {
@@ -77,6 +81,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setFolders(initialFolders)
         } else {
           setFolders(dbFolders)
+        }
+
+        if (dbTemplates.length === 0) {
+          await supabase.from('templates').insert(initialTemplates)
+          setTemplates(initialTemplates)
+        } else {
+          setTemplates(dbTemplates)
         }
       } catch (err) {
         console.error('Supabase init error:', err)
@@ -202,6 +213,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const addTemplate = useCallback((data: Omit<TaskTemplate, 'id' | 'createdAt'>): TaskTemplate => {
+    const template: TaskTemplate = { ...data, id: `tmpl${Date.now()}`, createdAt: new Date().toISOString() }
+    setTemplates(prev => [...prev, template])
+    supabase.from('templates').insert(template).then(({ error }) => {
+      if (error) console.error('addTemplate error:', error)
+    })
+    return template
+  }, [])
+
+  const deleteTemplate = useCallback((id: string) => {
+    setTemplates(prev => prev.filter(t => t.id !== id))
+    supabase.from('templates').delete().eq('id', id).then(({ error }) => {
+      if (error) console.error('deleteTemplate error:', error)
+    })
+  }, [])
+
   return (
     <StoreContext.Provider value={{
       stores, tasks, templates, campaigns, folders, reviews, ready,
@@ -210,6 +237,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addCampaign, applyTemplate, importStores,
       addFolder, deleteFolder,
       updateReview,
+      addTemplate, deleteTemplate,
       overdueTasks, todayTasks,
     }}>
       {children}
